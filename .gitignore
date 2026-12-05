@@ -1,0 +1,9 @@
+.godot/
+android/build/
+*.tmp
+*.log
+builds/
+*.keystore
+*.jks
+.DS_Store
+Thumbs.db

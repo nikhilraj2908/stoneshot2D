@@ -1,0 +1,46 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/core/Main2D.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/gameplay/Arena2D.gd" id="2_arena"]
+[ext_resource type="Script" path="res://scripts/gameplay/Target2D.gd" id="3_target"]
+[ext_resource type="Script" path="res://scripts/gameplay/Stone2D.gd" id="4_stone"]
+[ext_resource type="Script" path="res://scripts/gameplay/AimGuide2D.gd" id="5_aim"]
+[ext_resource type="PackedScene" path="res://scenes/ui/GameUI2D.tscn" id="6_ui"]
+
+[sub_resource type="CircleShape2D" id="Shape_Target"]
+radius = 30.0
+
+[sub_resource type="CircleShape2D" id="Shape_Stone"]
+radius = 14.0
+
+[node name="Main2D" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Arena2D" type="Node2D" parent="."]
+script = ExtResource("2_arena")
+
+[node name="ObstaclesRoot" type="Node2D" parent="."]
+
+[node name="Target2D" type="Area2D" parent="."]
+collision_layer = 8
+collision_mask = 2
+script = ExtResource("3_target")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Target2D"]
+shape = SubResource("Shape_Target")
+
+[node name="Stone2D" type="CharacterBody2D" parent="."]
+collision_layer = 2
+collision_mask = 5
+script = ExtResource("4_stone")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Stone2D"]
+shape = SubResource("Shape_Stone")
+
+[node name="AimGuide2D" type="Node2D" parent="."]
+script = ExtResource("5_aim")
+
+[node name="UIRoot" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="GameUI2D" parent="UIRoot" instance=ExtResource("6_ui")]
