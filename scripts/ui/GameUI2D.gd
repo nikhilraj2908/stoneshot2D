@@ -51,9 +51,14 @@ var _settings_tab_btns: Array[Button] = []
 var _settings_tab_pages: Array[Control] = []
 var _confirm_reset_dialog: Control = null
 var _privacy_dialog: Control = null
+var _quit_dialog: Control = null
+var _back_debounce_ms: int = 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().quit_on_go_back = false
+	if get_window().has_signal("go_back_requested"):
+		get_window().go_back_requested.connect(_handle_back_action)
 	_star_on_tex = UiIcons.make_star(true, 26)
 	_star_off_tex = UiIcons.make_star(false, 26)
 	_apply_theme()
@@ -64,6 +69,7 @@ func _ready() -> void:
 	_build_settings_panel()
 	_build_confirm_reset_dialog()
 	_build_privacy_dialog()
+	_build_quit_dialog()
 	_build_loading_screen()
 	GameManager.state_changed.connect(_on_state_changed)
 	LevelManager.level_loaded.connect(_on_level_loaded)
@@ -1078,6 +1084,101 @@ func _build_privacy_dialog() -> void:
 	)
 	vbox.add_child(close_btn)
 	add_child(_privacy_dialog)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_action()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_ESCAPE, KEY_BACK]:
+			get_viewport().set_input_as_handled()
+			_handle_back_action()
+
+func _handle_back_action() -> void:
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _back_debounce_ms < 180:
+		return
+	_back_debounce_ms = now_ms
+
+	if _quit_dialog and _quit_dialog.visible:
+		_quit_dialog.visible = false
+	elif _confirm_reset_dialog and _confirm_reset_dialog.visible:
+		_confirm_reset_dialog.visible = false
+	elif _privacy_dialog and _privacy_dialog.visible:
+		_privacy_dialog.visible = false
+	elif _tutorial_panel and _tutorial_panel.visible:
+		_tutorial_panel.visible = false
+	elif _settings_panel and _settings_panel.visible:
+		_settings_panel.visible = false
+	elif GameManager.current_state == GameManager.State.LEVEL_SELECT:
+		GameManager.transition_to(GameManager.State.MAIN_MENU)
+	elif _quit_dialog:
+		_quit_dialog.visible = true
+		_fade_in(_quit_dialog)
+
+func _build_quit_dialog() -> void:
+	_quit_dialog = Control.new()
+	_quit_dialog.visible = false
+	_quit_dialog.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.0, 0.0, 0.72)
+	_quit_dialog.add_child(bg)
+
+	var card := PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -230.0
+	card.offset_top = -115.0
+	card.offset_right = 230.0
+	card.offset_bottom = 115.0
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GOLD_PRIMARY, 18, 24))
+	_quit_dialog.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	card.add_child(vbox)
+
+	var t := Label.new()
+	t.text = "Quit Game"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_size_override("font_size", 24)
+	t.add_theme_color_override("font_color", UITheme.GOLD_PRIMARY)
+	vbox.add_child(t)
+
+	var msg := Label.new()
+	msg.text = "Are you sure you want to exit?"
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 17)
+	msg.add_theme_color_override("font_color", UITheme.TEXT_PRIMARY)
+	vbox.add_child(msg)
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 16)
+	vbox.add_child(btns)
+
+	var no_btn := Button.new()
+	no_btn.text = "No"
+	no_btn.custom_minimum_size = Vector2(140, 44)
+	UITheme.style_blue_button(no_btn, 17, 12)
+	no_btn.pressed.connect(func():
+		AudioManager.play_sfx("ui_click")
+		_quit_dialog.visible = false
+	)
+	btns.add_child(no_btn)
+
+	var yes_btn := Button.new()
+	yes_btn.text = "Yes"
+	yes_btn.custom_minimum_size = Vector2(140, 44)
+	UITheme.style_gold_button(yes_btn, 17, 12)
+	yes_btn.pressed.connect(func():
+		AudioManager.play_sfx("ui_click")
+		get_tree().quit()
+	)
+	btns.add_child(yes_btn)
+	add_child(_quit_dialog)
 
 # ---------------- LANDING LOADER ----------------
 func _build_loading_screen() -> void:
