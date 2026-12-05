@@ -51,18 +51,32 @@ static func make_retry_icon(col: Color = Color(0.06, 0.11, 0.09, 1.0), sz: int =
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var c := Vector2(sz * 0.5, sz * 0.5)
-	var r := sz * 0.32
-	var steps := 24
+	var r := sz * 0.31
+	var start_a := -PI * 0.20
+	var end_a := start_a - PI * 1.52
+	var steps := 28
 	var prev := Vector2.ZERO
 	for i in range(steps + 1):
-		var a := -PI * 0.25 + float(i) / float(steps) * (PI * 1.55)
+		var a := lerpf(start_a, end_a, float(i) / float(steps))
 		var pt := c + Vector2(cos(a), sin(a)) * r
 		if i > 0:
-			_draw_line(img, prev, pt, col, 2.1)
+			_draw_line(img, prev, pt, col, 2.3)
 		prev = pt
-	var tip := c + Vector2(cos(-PI * 0.25), sin(-PI * 0.25)) * r
-	_draw_line(img, tip, tip + Vector2(-5.5, -1.0), col, 2.0)
-	_draw_line(img, tip, tip + Vector2(-1.0, -5.5), col, 2.0)
+	# Crisp filled clockwise arrowhead at start_a
+	var tip_base := c + Vector2(cos(start_a), sin(start_a)) * r
+	var tangent := Vector2(-sin(start_a), cos(start_a))
+	var outward := Vector2(cos(start_a), sin(start_a))
+	var head_len := sz * 0.22
+	var head_w := sz * 0.17
+	var tri := PackedVector2Array([
+		tip_base + tangent * (head_len * 0.65),
+		tip_base - tangent * (head_len * 0.35) + outward * head_w,
+		tip_base - tangent * (head_len * 0.35) - outward * head_w,
+	])
+	for y in range(sz):
+		for x in range(sz):
+			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), tri):
+				img.set_pixel(x, y, col)
 	return ImageTexture.create_from_image(img)
 
 static func make_grid_icon(col: Color = Color(0.06, 0.11, 0.09, 1.0), sz: int = 22) -> ImageTexture:
