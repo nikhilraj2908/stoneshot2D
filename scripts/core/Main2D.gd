@@ -106,6 +106,7 @@ func _resolve_turn() -> void:
 		LevelManager.notify_out_of_shots()
 	else:
 		GameManager.transition_to(GameManager.State.READY)
+		aim_guide.sync_manual_mode()
 
 func _on_target_hit() -> void:
 	stone.is_moving = false

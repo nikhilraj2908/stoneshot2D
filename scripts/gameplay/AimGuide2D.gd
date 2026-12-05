@@ -3,6 +3,7 @@ extends Node2D
 ## Golf-style drag-back aim controller with POWER % label and multi-bounce dotted trajectory preview.
 
 signal throw_released(launch_vel: Vector2)
+signal aim_updated(power_pct: int)
 
 @export var min_drag_px: float = 18.0
 @export var max_drag_px: float = 190.0
@@ -13,16 +14,52 @@ signal throw_released(launch_vel: Vector2)
 @export var max_bounces_preview: int = 2
 
 var _is_dragging: bool = false
+var _manual_preview: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_current: Vector2 = Vector2.ZERO
-var _power_ratio: float = 0.0
+var _power_ratio: float = 0.6
 var _aim_dir: Vector2 = Vector2.RIGHT
 var _stone: Stone2D = null
 var _preview_dots: Array[Vector2] = []
 
 func setup(stone: Stone2D) -> void:
 	_stone = stone
+	_aim_dir = Vector2.RIGHT
+	_power_ratio = 0.6
+	sync_manual_mode()
+
+func sync_manual_mode() -> void:
+	var sm := get_node_or_null("/root/SaveManager")
+	_manual_preview = bool(sm.get_setting("nav_controls", false)) if sm else false
+	if _manual_preview and _stone != null:
+		_compute_dotted_preview()
+		aim_updated.emit(int(round(_power_ratio * 100.0)))
+	elif not _is_dragging:
+		_preview_dots.clear()
 	queue_redraw()
+
+func rotate_manual_aim(delta_rad: float) -> void:
+	_aim_dir = _aim_dir.rotated(delta_rad).normalized()
+	_manual_preview = true
+	_compute_dotted_preview()
+	queue_redraw()
+
+func set_manual_power_pct(pct: float) -> void:
+	_power_ratio = clampf(pct / 100.0, 0.05, 1.0)
+	_manual_preview = true
+	_compute_dotted_preview()
+	aim_updated.emit(int(round(_power_ratio * 100.0)))
+	queue_redraw()
+
+func fire_manual_shot() -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	if gm and not gm.can_aim():
+		return
+	var speed := lerpf(min_speed, max_speed, clampf(_power_ratio, 0.05, 1.0))
+	var vel := _aim_dir * speed
+	_preview_dots.clear()
+	queue_redraw()
+	throw_released.emit(vel)
 
 func _unhandled_input(event: InputEvent) -> void:
 	var gm := get_node_or_null("/root/GameManager")
@@ -67,6 +104,7 @@ func _update_drag(pos: Vector2) -> void:
 		_power_ratio = clampf((len_px - min_drag_px) / (max_drag_px - min_drag_px), 0.0, 1.0)
 		_aim_dir = pull.normalized()
 		_compute_dotted_preview()
+		aim_updated.emit(int(round(_power_ratio * 100.0)))
 	queue_redraw()
 
 func _end_drag() -> void:
@@ -80,7 +118,8 @@ func _end_drag() -> void:
 		return
 	var speed := lerpf(min_speed, max_speed, _power_ratio)
 	var vel := _aim_dir * speed
-	_power_ratio = 0.0
+	if not _manual_preview:
+		_power_ratio = 0.0
 	throw_released.emit(vel)
 
 func _cancel_drag() -> void:
@@ -129,7 +168,9 @@ func _compute_dotted_preview() -> void:
 		bounces += 1
 
 func _draw() -> void:
-	if not _is_dragging or _stone == null or _power_ratio <= 0.02:
+	var gm := get_node_or_null("/root/GameManager")
+	var can_show_manual: bool = _manual_preview and (gm == null or bool(gm.can_aim()))
+	if (not _is_dragging and not can_show_manual) or _stone == null or _power_ratio <= 0.02:
 		return
 	var stone_local := to_local(_stone.global_position)
 	# Pull-back white line

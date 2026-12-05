@@ -53,6 +53,13 @@ var _confirm_reset_dialog: Control = null
 var _privacy_dialog: Control = null
 var _quit_dialog: Control = null
 var _back_debounce_ms: int = 0
+var _nav_bar: Control = null
+var _nav_power_input: LineEdit = null
+var _nav_rot_dir: float = 0.0
+var _nav_power_val: int = 60
+var _nav_speed_mult: float = 1.0
+var _nav_level_name: Label = null
+var _nav_hint_label: Label = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -82,6 +89,10 @@ func _process(delta: float) -> void:
 	if _loading_screen and _loading_screen.visible and is_instance_valid(_loading_orb):
 		_loading_t += delta
 		_loading_orb.queue_redraw()
+	if _nav_rot_dir != 0.0 and _nav_bar and _nav_bar.visible:
+		var ag := _get_aim_guide()
+		if ag:
+			ag.rotate_manual_aim(_nav_rot_dir * 0.45 * _nav_speed_mult * delta)
 	if level_select.visible and is_instance_valid(_ls_selected_btn):
 		_glow_pulse += delta * 3.4
 		var st := _ls_selected_btn.get_theme_stylebox("normal") as StyleBoxFlat
@@ -112,6 +123,7 @@ func _refresh_screens(s: GameManager.State) -> void:
 	hud.visible = s in [GameManager.State.READY, GameManager.State.AIMING, GameManager.State.STONE_MOVING]
 	win_panel.visible = (s == GameManager.State.COMPLETE)
 	fail_panel.visible = (s == GameManager.State.FAILED)
+	_sync_nav_controls()
 	if _loading_screen and not (s in [GameManager.State.BOOT, GameManager.State.MAIN_MENU]):
 		_loading_screen.visible = false
 
@@ -569,6 +581,226 @@ func _upgrade_hud() -> void:
 	retry_btn.icon = UiIcons.make_retry_icon(UITheme.BG_PRIMARY, 20)
 	UITheme.style_gold_button(retry_btn, 18, 24)
 
+	_build_nav_bar()
+	var ag := _get_aim_guide()
+	if ag:
+		ag.aim_updated.connect(func(pct: int):
+			_nav_power_val = pct
+			if _nav_power_input and not _nav_power_input.has_focus():
+				_nav_power_input.text = str(pct)
+		)
+	_sync_nav_controls()
+
+func _get_aim_guide() -> AimGuide2D:
+	var main_node := get_tree().current_scene
+	if main_node:
+		return main_node.get_node_or_null("AimGuide2D") as AimGuide2D
+	return get_node_or_null("/root/Main2D/AimGuide2D") as AimGuide2D
+
+func _build_nav_bar() -> void:
+	_nav_bar = Control.new()
+	_nav_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_nav_bar.offset_left = 36.0
+	_nav_bar.offset_right = -36.0
+	_nav_bar.offset_top = -90.0
+	_nav_bar.offset_bottom = -14.0
+	_nav_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_nav_bar)
+
+	var main_row := HBoxContainer.new()
+	main_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main_row.add_theme_constant_override("separation", 14)
+	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_nav_bar.add_child(main_row)
+
+	# 1. Left Pill: Angle ◀ ▶ + 1x / 5x speed toggle
+	var left_pill := PanelContainer.new()
+	left_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.15, 0.79, 0.96, 0.72), 18, 10))
+	main_row.add_child(left_pill)
+
+	var l_row := HBoxContainer.new()
+	l_row.add_theme_constant_override("separation", 8)
+	left_pill.add_child(l_row)
+
+	var rot_l := Button.new()
+	rot_l.text = "◀"
+	rot_l.tooltip_text = "Aim Counter-Clockwise"
+	rot_l.custom_minimum_size = Vector2(46, 46)
+	UITheme.style_blue_button(rot_l, 18, 12)
+	rot_l.button_down.connect(func(): _nav_rot_dir = -1.0)
+	rot_l.button_up.connect(func(): _nav_rot_dir = 0.0)
+	rot_l.pressed.connect(func():
+		var ag := _get_aim_guide()
+		if ag:
+			ag.rotate_manual_aim(deg_to_rad(-1.0 * _nav_speed_mult))
+	)
+	l_row.add_child(rot_l)
+
+	var rot_r := Button.new()
+	rot_r.text = "▶"
+	rot_r.tooltip_text = "Aim Clockwise"
+	rot_r.custom_minimum_size = Vector2(46, 46)
+	UITheme.style_blue_button(rot_r, 18, 12)
+	rot_r.button_down.connect(func(): _nav_rot_dir = 1.0)
+	rot_r.button_up.connect(func(): _nav_rot_dir = 0.0)
+	rot_r.pressed.connect(func():
+		var ag := _get_aim_guide()
+		if ag:
+			ag.rotate_manual_aim(deg_to_rad(1.0 * _nav_speed_mult))
+	)
+	l_row.add_child(rot_r)
+
+	var speed_1x := Button.new()
+	var speed_5x := Button.new()
+	speed_1x.text = "1x"
+	speed_5x.text = "5x"
+	speed_1x.custom_minimum_size = Vector2(48, 42)
+	speed_5x.custom_minimum_size = Vector2(48, 42)
+	var apply_spd := func(mult: float):
+		_nav_speed_mult = mult
+		if mult < 2.0:
+			UITheme.style_gold_button(speed_1x, 15, 10)
+			UITheme.style_blue_button(speed_5x, 15, 10)
+		else:
+			UITheme.style_blue_button(speed_1x, 15, 10)
+			UITheme.style_gold_button(speed_5x, 15, 10)
+	apply_spd.call(1.0)
+	speed_1x.pressed.connect(func():
+		AudioManager.play_sfx("ui_click")
+		apply_spd.call(1.0)
+	)
+	speed_5x.pressed.connect(func():
+		AudioManager.play_sfx("ui_click")
+		apply_spd.call(5.0)
+	)
+	l_row.add_child(speed_1x)
+	l_row.add_child(speed_5x)
+
+	# 2. Center Pill: Course Name & Hint
+	var mid_pill := PanelContainer.new()
+	mid_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.15, 0.79, 0.96, 0.65), 18, 10))
+	main_row.add_child(mid_pill)
+
+	var m_row := HBoxContainer.new()
+	m_row.add_theme_constant_override("separation", 10)
+	mid_pill.add_child(m_row)
+
+	var crys := TextureRect.new()
+	crys.texture = UiIcons.make_crystal_icon(36)
+	crys.custom_minimum_size = Vector2(36, 36)
+	crys.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	crys.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	m_row.add_child(crys)
+
+	var m_txt := VBoxContainer.new()
+	m_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_txt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	m_txt.add_theme_constant_override("separation", 2)
+	m_row.add_child(m_txt)
+
+	_nav_level_name = Label.new()
+	_nav_level_name.add_theme_font_size_override("font_size", 17)
+	_nav_level_name.add_theme_color_override("font_color", UITheme.GOLD_PRIMARY)
+	m_txt.add_child(_nav_level_name)
+
+	_nav_hint_label = Label.new()
+	_nav_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_nav_hint_label.add_theme_font_size_override("font_size", 13)
+	_nav_hint_label.add_theme_color_override("font_color", UITheme.TEXT_PRIMARY)
+	m_txt.add_child(_nav_hint_label)
+
+	# 3. Right Pill: - Power % + | Gold HIT | Retry
+	var right_pill := PanelContainer.new()
+	right_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.15, 0.79, 0.96, 0.72), 18, 10))
+	main_row.add_child(right_pill)
+
+	var r_row := HBoxContainer.new()
+	r_row.add_theme_constant_override("separation", 8)
+	right_pill.add_child(r_row)
+
+	var p_minus := Button.new()
+	p_minus.text = "-"
+	p_minus.custom_minimum_size = Vector2(40, 44)
+	UITheme.style_blue_button(p_minus, 20, 12)
+	p_minus.pressed.connect(func():
+		_set_nav_power(_nav_power_val - int(_nav_speed_mult))
+	)
+	r_row.add_child(p_minus)
+
+	_nav_power_input = LineEdit.new()
+	_nav_power_input.text = str(_nav_power_val)
+	_nav_power_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_nav_power_input.custom_minimum_size = Vector2(56, 42)
+	_nav_power_input.max_length = 3
+	_nav_power_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	_nav_power_input.add_theme_font_size_override("font_size", 17)
+	_nav_power_input.add_theme_color_override("font_color", UITheme.TEXT_PRIMARY)
+	_nav_power_input.text_submitted.connect(func(txt: String):
+		_apply_power_text(txt)
+		_nav_power_input.release_focus()
+	)
+	_nav_power_input.focus_exited.connect(func():
+		_apply_power_text(_nav_power_input.text)
+	)
+	r_row.add_child(_nav_power_input)
+
+	var pct_lbl := Label.new()
+	pct_lbl.text = "%"
+	pct_lbl.add_theme_font_size_override("font_size", 16)
+	pct_lbl.add_theme_color_override("font_color", UITheme.TEXT_SECONDARY)
+	r_row.add_child(pct_lbl)
+
+	var p_plus := Button.new()
+	p_plus.text = "+"
+	p_plus.custom_minimum_size = Vector2(40, 44)
+	UITheme.style_blue_button(p_plus, 20, 12)
+	p_plus.pressed.connect(func():
+		_set_nav_power(_nav_power_val + int(_nav_speed_mult))
+	)
+	r_row.add_child(p_plus)
+
+	var hit_btn := Button.new()
+	hit_btn.text = " HIT"
+	hit_btn.icon = UiIcons.make_play_icon(UITheme.BG_PRIMARY, 18)
+	hit_btn.custom_minimum_size = Vector2(106, 46)
+	UITheme.style_gold_button(hit_btn, 18, 22)
+	hit_btn.pressed.connect(func():
+		AudioManager.play_sfx("ui_click")
+		var ag := _get_aim_guide()
+		if ag:
+			ag.fire_manual_shot()
+	)
+	r_row.add_child(hit_btn)
+
+	var nav_retry := UITheme.make_circle_button(UiIcons.make_retry_icon(UITheme.TEXT_PRIMARY, 20), 44)
+	nav_retry.tooltip_text = "Retry"
+	nav_retry.pressed.connect(_on_retry_pressed)
+	r_row.add_child(nav_retry)
+
+func _set_nav_power(val: int) -> void:
+	_nav_power_val = clampi(val, 5, 100)
+	if _nav_power_input:
+		_nav_power_input.text = str(_nav_power_val)
+	var ag := _get_aim_guide()
+	if ag:
+		ag.set_manual_power_pct(float(_nav_power_val))
+
+func _apply_power_text(txt: String) -> void:
+	if txt.is_valid_int():
+		_set_nav_power(txt.to_int())
+	elif _nav_power_input:
+		_nav_power_input.text = str(_nav_power_val)
+
+func _sync_nav_controls() -> void:
+	if _nav_bar == null:
+		return
+	var enabled := bool(SaveManager.get_setting("nav_controls", false))
+	_nav_bar.visible = enabled
+	var bottom_bar: Control = get_node_or_null("HUD/BottomBar")
+	if bottom_bar:
+		bottom_bar.visible = not enabled
+
 func _upgrade_result_panels() -> void:
 	var win_card: PanelContainer = $WinPanel/Card
 	win_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GOLD_PRIMARY, 20, 24))
@@ -600,6 +832,10 @@ func _on_level_loaded(def: Dictionary) -> void:
 		hud_level_name.text = String(def["name"])
 	if hud_hint_label:
 		hud_hint_label.text = String(def["hint"])
+	if _nav_level_name:
+		_nav_level_name.text = String(def["name"])
+	if _nav_hint_label:
+		_nav_hint_label.text = String(def["hint"])
 	_update_stats_header()
 	if int(def.get("index", 1)) == 1 and not bool(SaveManager.get_setting("seen_tutorial", false)):
 		_show_tutorial()
@@ -860,6 +1096,13 @@ func _build_settings_panel() -> void:
 	var p_gen := _settings_tab_pages[0]
 	p_gen.add_child(_make_toggle_row(UiIcons.make_target_icon(UITheme.TEXT_PRIMARY, 22), "Aiming Assistance", bool(SaveManager.get_setting("aim_assist", true)), func(v: bool):
 		SaveManager.set_setting("aim_assist", v)
+	))
+	p_gen.add_child(_make_toggle_row(UiIcons.make_bars_icon(UITheme.TEXT_PRIMARY, 22), "Navigation Keys & Hit Control", bool(SaveManager.get_setting("nav_controls", false)), func(v: bool):
+		SaveManager.set_setting("nav_controls", v)
+		_sync_nav_controls()
+		var ag := _get_aim_guide()
+		if ag:
+			ag.sync_manual_mode()
 	))
 	p_gen.add_child(_make_toggle_row(UiIcons.make_vibrate_icon(UITheme.TEXT_PRIMARY, 22), "Vibration", bool(SaveManager.get_setting("vibration", true)), func(v: bool):
 		SaveManager.set_setting("vibration", v)

@@ -24,6 +24,7 @@ func _default_save() -> Dictionary:
 			"music_enabled": true,
 			"music_volume": 0.7,
 			"aim_assist": true,
+			"nav_controls": false,
 			"vibration": true,
 			"seen_tutorial": false,
 		},
